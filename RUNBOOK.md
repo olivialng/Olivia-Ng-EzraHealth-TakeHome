@@ -76,7 +76,7 @@ with slow requests.
 - Verify request payload and headers
 - Look for unhandled exceptions in `POST /api/tasks`
 
-> CHECK INCIDENT SUMMARY.MD FOR FULL INCIDENT REPORT
+> CHECK INCIDENT.MD FOR FULL INCIDENT REPORT
 
 ---
 
