@@ -1,72 +1,138 @@
-# Incident Summary (Fill in)
+# Incident Summary
 
-**Title:**  Create Task sending 500 error
-**Date:**  5/11/2026
-**Severity:** High
+## Overview
 
-## Impact
-- Who/what was impacted?
-    Customers/users of the task tracker who wanted to add a new task.
-     
-- Symptoms observed by customers/internal users
-    Task creating intermittently failed with HTTP 500 Internal Server Error Responses
-    Creating a task didn't always fail but it did not appear consistently displayed on the UI
+| Field | Value |
+|---|---|
+| **Title** | Create Task Sending 500 Error |
+| **Date** | 2026-05-11 |
+| **Severity** | High |
 
-## Detection
-- How did we learn about this? (customer reports, monitoring, etc.)
-    Customer reports of intermittent failures
+---
 
-## Timeline (UTC)
-- HH:MM — Received report of intermittent 500 Internal Server Errors when adding a new task
-- HH:MM — Reviewed application logs and identified DateTime.Parse failure
-- HH:MM — Traced failure to X-Client-Timestamp request header handling in TaskEndpoints.cs
-- HH:MM — Added check in TaskEndpoints.cs to make sure that DateTime was valid input so that an unhandled exception wouldn't be triggered.
-- HH:MM — Determined that frontend (main.js) was intermittently sending an empty string for X-Client-Timestamp
-- HH:MM — Implemented backend handling of DateTime creation for tasks, and removed dependency on client provided time stamps.
-- HH:MM — Verified successful task creation and confirmed that 500 errors were no longer created. 
+# Impact
 
-## Root cause
-- What happened and why?
-    The Create Task endpoint attempted to parse the X-Client-Timestamp request header using DateTime.Parse without validating whether the header contained a valid timestamp value. 
-    main.js frontend was intermittently sending the header with an empty string value due to randomized includeHeader behavior in the JavaScript client. Then when the backend attempted to parse the empty string, a parsing exception was thrown resulting in an unhandled HTTP 500 Internal Server Error
-    Issue was occurring intermittently because the invalid header was only sent in a subset of requests.  
-    
+## Who/What Was Impacted
+Customers using the task tracker application were intermittently unable to create new tasks.
 
-## Mitigation / resolution
-- What did we change to stop the bleeding?
-- What was the final fix?
-    Immediate mitigation step was to add defensive validation around timestamp parsing in the POST function to prevent invalid client input from triggering an unhandled exception
-    Final mitigationi was to update the backend to own the generation of the createdAt timestamp using server side UTC time instead of relying on an optional client provided timestamp. 
-    Removed obsolete logging statement related to "HasTimestamp" check. 
-    Improved reliability of timestamps because it prevents malformed client input from causing server side failures, and allows for ease of changing time zones and other DateTime manipulations that can be handled by the server. 
+## Symptoms Observed
+- Task creation intermittently failed with HTTP 500 Internal Server Error responses
+- Newly created tasks did not consistently appear in the UI
+- Failures occurred unpredictably, making the issue difficult to reproduce consistently
 
-## Verification
-- How did we verify the fix worked?
+---
 
-Repro Steps:
-    - Download .NET SDK
-    - Run application using dotnet run
-    - Try to add new task for any pre populated user id
-    - Click add
-    - Should throw a 500 error but if it doesn't keep trying to add tasks and it will happen after a few tries. 
-    - Remove lines 59 - 66 in main.js
-    - In TaskEndpoint.cs delete line 36:
-        var hasTimestamp = !string.IsNullOrWhiteSpace(clientTimestamp);
-        
-    - In TaskEnpoint.cs line 36 add this code:
-        var createdAt = DateTime.UtcNow;
-        if (DateTime.TryParse(clientTimestamp, out var parsed))
-        {
-            createdAt = parsed;
-        }
-    - Update logging statement to remove "hasTimestamp":
-        logger.LogInformation(
-                "CreateTask request UserId={UserId} Title={Title} length={Length}",
-                req?.UserId ?? "(null)", req?.Title ?? "(null)", clientTimestamp?.Length ?? 0);
-    - rerun application using dotnet run
-    - now try to add new tasks, and confirm that tasks addition should occur consistently and successfully.
-    - Confirm HTTP 500 errors no longer occurred in logs and in UI
+# Detection
 
-## Follow-ups / action items
-- [ ] Add more automated API tests to cover missing and malformed request headers
-- [ ] Allow for different timezones, so tasks don't appear in UTC time
+## How We Learned About the Issue
+The issue was identified through customer reports describing intermittent failures while creating tasks.
+
+---
+
+# Timeline (UTC)
+
+| Time | Event |
+|---|---|
+| HH:MM | Received reports of intermittent HTTP 500 errors when creating tasks |
+| HH:MM | Reviewed application logs and identified `DateTime.Parse` failures |
+| HH:MM | Traced failures to `X-Client-Timestamp` request header handling in `TaskEndpoints.cs` |
+| HH:MM | Added validation checks to prevent invalid timestamp parsing from triggering unhandled exceptions |
+| HH:MM | Determined that `main.js` intermittently sent an empty string for `X-Client-Timestamp` |
+| HH:MM | Updated backend to generate timestamps server-side instead of relying on client-provided timestamps |
+| HH:MM | Verified successful task creation and confirmed HTTP 500 errors no longer occurred |
+
+---
+
+# Root Cause
+
+The `Create Task` endpoint attempted to parse the `X-Client-Timestamp` request header using `DateTime.Parse` without validating whether the header contained a valid timestamp value.
+
+The frontend application (`main.js`) intermittently sent the header with an empty string due to randomized `includeHeader` behavior in the JavaScript client.
+
+When the backend attempted to parse the empty string, a parsing exception was thrown, resulting in an unhandled HTTP 500 Internal Server Error.
+
+The issue appeared intermittent because the invalid header was only included in a subset of requests.
+
+---
+
+# Mitigation / Resolution
+
+## Immediate Mitigation
+Added defensive validation around timestamp parsing in the POST handler to prevent malformed client input from triggering unhandled exceptions.
+
+## Final Fix
+- Updated the backend to generate the `createdAt` timestamp using server-side UTC time
+- Removed dependency on optional client-provided timestamps
+- Removed obsolete logging related to the `HasTimestamp` check
+
+## Benefits of the Fix
+- Prevents malformed client input from causing server-side failures
+- Improves timestamp reliability and consistency
+- Simplifies future timezone handling and datetime normalization
+
+---
+
+# Verification
+
+## Reproduction Steps
+
+1. Install the .NET SDK
+2. Run the application:
+   ```bash
+   dotnet run
+   ```
+
+3. Attempt to create tasks using any pre-populated user ID
+4. Click **Add**
+5. If the error does not immediately occur, continue creating tasks until an intermittent HTTP 500 error appears
+
+## Fix Validation Steps
+
+### In `main.js`
+Remove lines 59–66.
+
+### In `TaskEndpoints.cs`
+Delete:
+```csharp
+var hasTimestamp = !string.IsNullOrWhiteSpace(clientTimestamp);
+```
+
+Add:
+```csharp
+var createdAt = DateTime.UtcNow;
+
+if (DateTime.TryParse(clientTimestamp, out var parsed))
+{
+    createdAt = parsed;
+}
+```
+
+Update logging statement:
+```csharp
+logger.LogInformation(
+    "CreateTask request UserId={UserId} Title={Title} length={Length}",
+    req?.UserId ?? "(null)",
+    req?.Title ?? "(null)",
+    clientTimestamp?.Length ?? 0);
+```
+
+### Verification
+1. Re-run the application:
+   ```bash
+   dotnet run
+   ```
+
+2. Attempt to create multiple tasks
+3. Confirm:
+   - Task creation succeeds consistently
+   - Tasks appear correctly in the UI
+   - HTTP 500 errors no longer appear in application logs
+
+---
+
+# Follow-Ups / Action Items
+
+- [ ] Add automated API tests covering missing and malformed request headers
+- [ ] Add timezone support so tasks are not always displayed in UTC
+- [ ] Improve frontend validation around optional request headers
+- [ ] Add centralized exception handling for request parsing failures
